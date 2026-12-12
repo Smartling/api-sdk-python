@@ -31,6 +31,7 @@ setup(
     url="",
     long_description="python SDK to work with Smartling API for computer assisted translation",
     packages=['smartlingApiSdk','smartlingApiSdk/example','smartlingApiSdk/api','smartlingApiSdk/resources'],
+    python_requires='>=3.8',
     include_package_data = True,
     package_data = {
         '': ['*.properties', '*.xml', '*.png', '*.csv'],

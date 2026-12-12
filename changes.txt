@@ -1,3 +1,11 @@
+Dec 12, 2026 - 3.3.0
+   - HttpClient checks the host on every request: only Smartling hosts (smartling.com, smartling.net) by default,
+     raises HostNotAllowed otherwise. allowExternalHosts=True allows other public hosts: resolved once, refused if
+     any address is not public (private, loopback, link-local, metadata...), connection pinned to the checked address
+   - HttpClient no longer follows redirects, a 3xx response is returned to the caller
+   - HttpClient no longer installs a process-wide urllib opener
+   - Python 3.8+ required
+
 Nov 9, 2026  - 3.2.1
    - AuthClient re-authenticates instead of returning a session-capped refreshed token (refreshExpiresIn < 90s)
    - AuthClient re-authenticates when a token refresh fails
