@@ -4,6 +4,7 @@ Dec 12, 2026 - 3.3.0
      any address is not public (private, loopback, link-local, metadata...), connection pinned to the checked address
    - HttpClient no longer follows redirects, a 3xx response is returned to the caller
    - HttpClient no longer installs a process-wide urllib opener
+   - A TLS certificate failure names the host and the reason, and chains the original URLError
    - Python 3.8+ required
 
 Nov 9, 2026  - 3.2.1

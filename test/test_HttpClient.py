@@ -305,3 +305,46 @@ class test_HttpClient_redirects(object):
             assert_equal(headers.get('Location'), location)
             assert_equal([(r['host'], r['authorization']) for r in net.requests], [('api.smartling.com', SECRET)])
             assert_equal(net.connects, [(PUBLIC_IP, 80)])
+
+
+class RefusingContext(ssl.SSLContext):
+    """ A verifying context that records each handshake it is asked for, then fails it as a bad certificate does """
+
+    def wrap_socket(self, sock, server_hostname=None, **kw):
+        self.handshakes.append(server_hostname)
+        raise ssl.SSLCertVerificationError(1, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: test')
+
+
+def refusingContext():
+    context = RefusingContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.handshakes = []
+    return context
+
+
+class test_HttpClient_tls(object):
+    """ The caller's TLS context verifies the client's host, not a Host header, before anything is sent """
+
+    def test_callers_context_verifies_the_client_host(self):
+        for host, clientArgs in [('api.smartling.com', {}), ('customer.example.com', {'allowExternalHosts': True})]:
+            yield self.checkCallersContextVerifiesHost, host, clientArgs
+
+    def checkCallersContextVerifiesHost(self, host, clientArgs):
+        context = refusingContext()
+        with FakeNetwork(dns={host: [[PUBLIC_IP]]}) as net:
+            c = HttpClient(host, **clientArgs)
+            assert_raises(Exception, c.getHttpResponseAndStatus, 'POST', '/x', {}, requestBody=b'{}', context=context,
+                          extraHeaders={'Host': 'evil.example.com', 'Authorization': SECRET})
+            assert_equal(context.handshakes, [host])
+            assert_equal(net.connects, [(PUBLIC_IP, 443)])
+            assert_equal(net.requests, [])
+
+    def test_certificate_failure_names_the_host_and_reason(self):
+        with FakeNetwork(dns={'api.smartling.com': [[PUBLIC_IP]]}):
+            try:
+                HttpClient('api.smartling.com').getHttpResponseAndStatus('GET', '/x', {}, context=refusingContext())
+            except Exception as e:
+                error = e
+        assert 'api.smartling.com' in str(error), str(error)
+        assert 'CERTIFICATE_VERIFY_FAILED' in str(error), str(error)
+        assert isinstance(error.__cause__, URLError), repr(error.__cause__)
+        assert isinstance(error.__cause__.reason, ssl.SSLCertVerificationError), repr(error.__cause__.reason)

@@ -89,8 +89,12 @@ class HttpClient:
             response = e
 
         except Exception as e:
-            if type(getattr(e, "reason", None)) == getattr(ssl,'SSLCertVerificationError', None):
-                raise Exception("\nSome python versions require installation of local ssl certificate!\nuse command:\npip install certifi\nor on macos run command:\nopen /Applications/Python*/Install\ Certificates.command")
+            reason = getattr(e, "reason", None)
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                raise Exception("TLS certificate verification failed for %s: %s\n"
+                                "If %s has a valid certificate, this Python may lack CA certificates: "
+                                "pip install certifi, or on macOS run: "
+                                "open /Applications/Python*/Install\\ Certificates.command" % (host, reason, host)) from e
             raise e
 
         if sys.version_info[:2] >= (2, 6):
