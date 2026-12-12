@@ -10,32 +10,64 @@ Developers can upload resource files and download the translated file(s) in a lo
 There are options allowing to use professional translation, community translation or machine translation.
 
 For a full description of the Smartling File Translation API, please read File API section of the docs at: https://api-reference.smartling.com/
-This SDK covers several of Smartling APIs:
-Jobs
-Job Batches V2
-Strings
-Context
-Estimates
-Account & Projects
-Files
-Tags
+This SDK covers several of Smartling APIs, one class per API in `smartlingApiSdk/api`:
+
+| API                | Class                 |
+|--------------------|-----------------------|
+| Jobs               | `JobsApi`             |
+| Job Batches V2     | `JobBatchesV2Api`     |
+| Strings            | `StringsApi`          |
+| Context            | `ContextApi`          |
+| Estimates          | `EstimatesApi`        |
+| Account & Projects | `AccountProjectsApi`  |
+| Files              | `FilesApi`            |
+| Tags               | `TagsApi`             |
 
 Quick start
 -----------
 
-Clone the repo: `git clone git@github.com:Smartling/api-sdk-python.git`.
-You may start with examples in smartlingApiSdk/example directory.
-Set your credentials as described in smartlingApiSdk/Credentials.py file.
+Install from PyPI:
 
-There are quite extensive examples, each SDK has own examples covering almost every API call.
+```
+pip install SmartlingApiSdk
+```
+
+or clone the repo: `git clone git@github.com:Smartling/api-sdk-python.git`.
+
+Set your credentials as environment variables (or set them in `smartlingApiSdk/Credentials.py`):
+
+```
+export SL_USER_IDENTIFIER=******************************
+export SL_USER_SECRET=*******************************************************
+export SL_PROJECT_ID=*******
+
+# optional
+export SL_ACCOUNT_UID=*******   # required only for account-level calls such as listing projects
+export SL_LOCALE=**-**
+```
+
+Every API call returns a `(response, status)` tuple:
+
+```python
+from smartlingApiSdk.api.JobsApi import JobsApi
+
+jobs_api = JobsApi(userIdentifier, userSecret, projectId)  # add env='stg' for staging
+response, status = jobs_api.getJobsByProject(limit=10)
+print(status, response.code, response.data.totalCount)
+```
+
+There are quite extensive examples in `smartlingApiSdk/example`; each API has its own example covering almost every API call.
 
 You can start with Strings API example:
 
+```python
 from smartlingApiSdk.example.StringsExample import example
 example()
+```
 
 or try other examples:
 
+```python
 from smartlingApiSdk.example.FilesSimpleExample import example
 from smartlingApiSdk.example.FilesExample import example
 from smartlingApiSdk.example.AccountProjectsExample import example
@@ -46,13 +78,43 @@ from smartlingApiSdk.example.JobBatchesV2Example import example
 from smartlingApiSdk.example.TagsExample import example
 from smartlingApiSdk.example.MultipleAccountsExample import example
 from smartlingApiSdk.example.MultipleProjectsExample import example
+```
+
+Most examples run against staging (`env='stg'`) and read `SL_USER_IDENTIFIER_STG` / `SL_USER_SECRET_STG`
+instead of the production variables. See `TROUBLESHOOTING.txt` for credential and connection errors.
 
 Tests
 -----
 
-pip install nose
-cd tests
-nosetests
+Tests use the nose runner. The original `nose` package does not work on Python 3.10+, so install
+the drop-in fork `pynose`:
+
+```
+pip install pynose
+cd test
+nosetests -e Import test_*.py   # offline unit tests, no credentials needed
+nosetests test_AuthClient.py:test_AuthClient.test_normal_refresh   # a single test
+nosetests testStrings.py        # integration test against the live API
+```
+
+`test/test*.py` files without an underscore (`testJobs.py`, `testFiles.py`, ...) and `test_Import.py` are
+integration tests: they call the real Smartling API, create and delete data, and need the credentials above.
+
+Regenerating the API
+--------------------
+
+The modules in `smartlingApiSdk/api`, the examples and the integration tests are generated from
+the public OpenAPI spec (https://api-reference.smartling.com/swagger.json) by the code in `builder/`,
+with test inputs and call order taken from `testdata/<Api>TestData.py`. Don't edit the generated files
+by hand: change the builder or the test data and regenerate:
+
+```
+cd builder
+python ApiBuilder.py
+```
+
+`test/testApiChanges.py` rebuilds every API from the live spec and fails if the result differs
+from the committed files.
 
 Versioning
 ----------
