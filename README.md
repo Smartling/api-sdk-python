@@ -100,6 +100,15 @@ nosetests testStrings.py        # integration test against the live API
 `test/test*.py` files without an underscore (`testJobs.py`, `testFiles.py`, ...) and `test_Import.py` are
 integration tests: they call the real Smartling API, create and delete data, and need the credentials above.
 
+Low-level HttpClient
+--------------------
+
+`smartlingApiSdk.HttpClient.HttpClient` connects only to Smartling hosts (`smartling.com`, `smartling.net` and their
+subdomains) and never follows redirects: a 3xx response is returned to the caller. Never give it a host taken from
+a request or other caller input. To call another host, pass `allowExternalHosts=True`: the host is then resolved once,
+refused if any of its addresses is not public (private, loopback, link-local, cloud metadata, ...), and the connection
+is pinned to the checked address. A failed check raises `HostNotAllowed` before any network traffic.
+
 Regenerating the API
 --------------------
 

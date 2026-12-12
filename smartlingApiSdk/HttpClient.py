@@ -18,29 +18,37 @@
 """
 
 import sys
-
-isPython3 = sys.version_info[:2] >= (3,0)
-
-if isPython3:
-    import urllib.request as urllib2
-    import urllib.error
-    HTTPError = urllib.error.HTTPError
-    from urllib.parse import urlencode
-else:
-    import urllib, urllib2
-    HTTPError = urllib2.HTTPError
-    from urllib import urlencode
+import ssl
+import urllib.request
+from urllib.error import HTTPError
+from urllib.parse import urlencode
 
 from .Constants import ReqMethod
 from .Settings import Settings
 from .MultipartPostHandler import MultipartPostHandler
-import ssl
+from .HostGuard import HostNotAllowed, checkHost, checkUrl, resolvePublicAddresses
+from .HostGuard import NoRedirectHandler, PinnedHTTPHandler, PinnedHTTPSHandler
+
+isPython3 = sys.version_info[:2] >= (3,0)  # kept for modules that import it, the SDK needs Python 3
+
 
 class HttpClient:
+    """ Low-level HTTP client of the SDK.
+
+    Never give it a host taken from a request or other caller input without allowExternalHosts=True.
+    The host is checked on every request, also when set after construction (client.host = ...):
+      - by default only Smartling hosts are allowed (smartling.com, smartling.net and their subdomains);
+      - allowExternalHosts=True allows any public DNS name: the name is resolved once, every address
+        must be public, and the connection goes to that checked address (no DNS rebinding);
+        a proxy cannot be combined with it, because the proxy would resolve the name itself.
+    Redirects are never followed: a 3xx response is returned to the caller.
+    HostNotAllowed is raised before any network traffic when a check fails.
+    """
     protocol = 'https://'
 
-    def __init__(self, host, proxySettings=None, permanentHeaders={}, ignore_errors=False):
+    def __init__(self, host, proxySettings=None, permanentHeaders={}, ignore_errors=False, allowExternalHosts=False):
         self.host = host
+        self.allowExternalHosts = allowExternalHosts
         self.proxySettings = proxySettings
         self.permanentHeaders = permanentHeaders
         self.ignore_errors = ignore_errors
@@ -48,7 +56,9 @@ class HttpClient:
         self.force_multipart = True
 
     def getHttpResponseAndStatus(self, method, uri, params, handler=None, extraHeaders={}, requestBody="", context=None):
-        self.installOpenerWithProxy(handler)
+        host = checkHost(self.host, self.allowExternalHosts)
+        urlParts = checkUrl(self.protocol + host + uri, host, uri)
+        opener = self.buildOpener(host, urlParts, handler, context)
         if handler:
             prarms = self.encodeListParams(params)
         else:
@@ -59,28 +69,32 @@ class HttpClient:
             headers[k] = v
         headers = self.setContentType(method, headers)
 
-        url = self.protocol + self.host + uri
+        url = self.protocol + host + uri
         if method in (ReqMethod.GET, ReqMethod.DELETE) and params:
             url += "?" + params
-        req = urllib2.Request(url, params, headers=headers)
+        req = urllib.request.Request(url, params, headers=headers)
         req.get_method = lambda: method
 
         try:
             if requestBody:
-                response = urllib2.urlopen(req, requestBody, timeout=Settings.requestTimeoutSeconds, context=context)
+                response = opener.open(req, requestBody, timeout=Settings.requestTimeoutSeconds)
             else:
                 if handler:
                     multipartHandler = MultipartPostHandler()
                     req = multipartHandler.http_request(req, self.force_multipart)
                 else:
                     req.data = req.data.encode()
-                response = urllib2.urlopen(req, timeout=Settings.requestTimeoutSeconds, context=context)
+                response = opener.open(req, timeout=Settings.requestTimeoutSeconds)
         except HTTPError as e:
             response = e
 
         except Exception as e:
-            if type(getattr(e, "reason", None)) == getattr(ssl,'SSLCertVerificationError', None):
-                raise Exception("\nSome python versions require installation of local ssl certificate!\nuse command:\npip install certifi\nor on macos run command:\nopen /Applications/Python*/Install\ Certificates.command")
+            reason = getattr(e, "reason", None)
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                raise Exception("TLS certificate verification failed for %s: %s\n"
+                                "If %s has a valid certificate, this Python may lack CA certificates: "
+                                "pip install certifi, or on macOS run: "
+                                "open /Applications/Python*/Install\\ Certificates.command" % (host, reason, host)) from e
             raise e
 
         if sys.version_info[:2] >= (2, 6):
@@ -97,23 +111,29 @@ class HttpClient:
                  )
         return response_data, status_code, headers
 
-    def installOpenerWithProxy(self, handler):
-        if self.proxySettings:
-            if self.proxySettings.username:
-                proxyStr = 'http://%s:%s@%s:%s' % (
-                self.proxySettings.username, self.proxySettings.passwd, self.proxySettings.host,
-                self.proxySettings.port)
-            else:
-                proxyStr = 'http://%s:%s' % (self.proxySettings.host, self.proxySettings.port)
+    def buildOpener(self, host, urlParts, handler, context):
+        """ a new opener per request: nothing is installed process-wide with urllib.request.install_opener """
+        handlers = [NoRedirectHandler()]
+        if self.allowExternalHosts:
+            if self.proxySettings:
+                raise HostNotAllowed('A proxy cannot be used with allowExternalHosts=True: the address could not be checked')
+            port = urlParts.port or (443 if urlParts.scheme == 'https' else 80)
+            addresses = resolvePublicAddresses(host, port)
+            handlers += [urllib.request.ProxyHandler({}),  # no proxy from the environment either
+                         PinnedHTTPHandler(host, addresses), PinnedHTTPSHandler(host, addresses, context=context)]
+        else:
+            if self.proxySettings:
+                handlers.append(urllib.request.ProxyHandler({"https": self.proxyUrl()}))
+            handlers.append(urllib.request.HTTPSHandler(context=context))
+        if handler:
+            handlers.append(handler)
+        return urllib.request.build_opener(*handlers)
 
-            opener = urllib2.build_opener(
-                handler or urllib2.HTTPHandler(),
-                handler or urllib2.HTTPSHandler(),
-                urllib2.ProxyHandler({"https": proxyStr}))
-            urllib2.install_opener(opener)
-        elif handler:
-            opener = urllib2.build_opener(MultipartPostHandler)
-            urllib2.install_opener(opener)
+    def proxyUrl(self):
+        if self.proxySettings.username:
+            return 'http://%s:%s@%s:%s' % (self.proxySettings.username, self.proxySettings.passwd,
+                                           self.proxySettings.host, self.proxySettings.port)
+        return 'http://%s:%s' % (self.proxySettings.host, self.proxySettings.port)
 
     def encodeParametersAsString(self, params):
         #processes list parameters separately i.e. {key:[v1, v2]} is encoded as 'key[]=v1&key[]=v2'

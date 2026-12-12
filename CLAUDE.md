@@ -30,7 +30,7 @@ Tests and examples use `sys.path` entries relative to the current directory (`'.
 
 `FileApiBase` → `ApiV2` → generated `smartlingApiSdk/api/<Name>Api.py` classes (`JobsApi`, `FilesApi`, `StringsApi`, ...).
 
-- `HttpClient`: `urllib`-based transport. Encodes list query params as `key[]=v` (Files API requires the brackets). Multipart goes through `MultipartPostHandler`. Returns `(data, status, headers)`.
+- `HttpClient`: `urllib`-based transport. Every request goes through `HostGuard`: Smartling hosts only unless `allowExternalHosts=True` (then resolved once, non-public addresses refused, connection pinned to the checked address), redirects never followed, a fresh opener per request. Encodes list query params as `key[]=v` (Files API requires the brackets). Multipart goes through `MultipartPostHandler`. Returns `(data, status, headers)`.
 - `FileApiBase`: the three request styles every generated method calls: `command` (query/form), `commandJson` (JSON body), `uploadMultipart` (files). `filterOutDefaults` **drops falsy params** (except bools and `namespace`) before sending, which is why generated methods can default every optional arg to `''`/`0`/`[]`.
 - `ApiV2`: picks host from `env` (`'prod'` → `api.smartling.com`, `'stg'` → `api.stg.smartling.net`), injects the Bearer token via `AuthClient`, and owns `UrlV2Helper`, which substitutes `{projectId}` from the instance and other `{placeholders}` from kwargs (joining lists with commas).
 - `AuthClient`: authenticate/refresh token lifecycle. Identifiers containing `@smartling.com` use `/authenticate/user`. It re-authenticates instead of refreshing when the refresh fails or the refreshed token is session-capped (`refreshExpiresIn < sessionCapThreshold`).
